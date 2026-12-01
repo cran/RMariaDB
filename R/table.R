@@ -5,22 +5,16 @@ NULL
 #'
 #' These methods read or write entire tables from a MariaDB database.
 #'
-#' @return A data.frame in the case of `dbReadTable()`; otherwise a logical
-#' indicating whether the operation was successful.
-#' @note The data.frame returned by `dbReadTable()` only has
-#' primitive data, e.g., it does not coerce character data to factors.
-#' Temporary tables are ignored for `dbExistsTable()` and `dbListTables()` due to
-#' limitations of the underlying C API. For this reason, a prior existence check
-#' is performed only before creating a regular persistent table; an attempt to
-#' create a temporary table with an already existing name will fail with a
-#' message from the database driver.
+#' @return A data.frame in the case of `dbReadTable()`; otherwise a logical indicating whether the operation was successful.
+#' @note The data.frame returned by `dbReadTable()` only has primitive data, e.g., it does not coerce character data to factors.
+#' Temporary tables are ignored for `dbExistsTable()` and `dbListTables()` due to limitations of the underlying C API.
+#' For this reason, a prior existence check is performed only before creating a regular persistent table;
+#' an attempt to create a temporary table with an already existing name will fail with a message from the database driver.
 #'
 #'
-#' @param conn a [MariaDBConnection-class] object, produced by
-#'   [DBI::dbConnect()]
+#' @param conn a [MariaDBConnection-class] object, produced by [DBI::dbConnect()]
 #' @param name a character string specifying a table name.
-#' @param check.names If `TRUE`, the default, column names will be
-#'   converted to valid R identifiers.
+#' @param check.names If `TRUE`, the default, column names will be converted to valid R identifiers.
 #' @inheritParams DBI::sqlRownamesToColumn
 #' @param ... Unused, needed for compatibility with generic.
 #' @examples
@@ -38,6 +32,9 @@ NULL
 
 db_append_table <- function(conn, name, value, warn_factor = TRUE, safe = TRUE, transact = TRUE) {
   path <- tempfile("RMariaDB", fileext = ".tsv")
+  # POSIXlt is a list, convert before is_list is computed
+  is_lt <- vlapply(value, inherits, "POSIXlt")
+  value[is_lt] <- lapply(value[is_lt], as.POSIXct)
   is_list <- vlapply(value, is.list)
   colnames <- dbQuoteIdentifier(conn, names(value))
   if (any(is_list)) {
@@ -67,8 +64,9 @@ db_append_table <- function(conn, name, value, warn_factor = TRUE, safe = TRUE, 
     set
   )
 
+  on.exit(unlink(path))
   file <- file(path, "wb")
-  on.exit(close(file))
+  on.exit(close(file), add = TRUE)
 
   readr::write_delim(
     csv_quote(value, warn_factor, conn), file, quote = "none", delim = "\t", na = "\\N",
@@ -118,6 +116,8 @@ csv_quote <- function(x, warn_factor, conn) {
   old <- options(digits.secs = 6)
   on.exit(options(old))
 
+  x <- time_to_finite(x)
+  x <- numeric_to_finite(x)
   x[] <- lapply(x, csv_quote_one, conn)
   factor_to_string(x, warn = warn_factor)
 }
@@ -190,6 +190,12 @@ all_integerish <- function(x) {
 }
 
 get_char_type <- function(x) {
+  # Without a non-NA value there is no width to size from,
+  # e.g. for the zero-row prototypes that dbCreateTableArrow() uses:
+  # use a type that holds any string, as for wide values.
+  if (all(is.na(x))) {
+    return("TEXT")
+  }
   width <- max(nchar(enc2utf8(x)), 1, na.rm = TRUE)
   if (width > 255) {
     "TEXT"

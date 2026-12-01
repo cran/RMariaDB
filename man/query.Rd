@@ -33,45 +33,47 @@
 \S4method{dbSendStatement}{MariaDBConnection,character}(conn, statement, params = NULL, ..., immediate = FALSE)
 }
 \arguments{
-\item{res}{A \linkS4class{MariaDBResult} object.}
+\item{res}{A \link[=MariaDBResult-class]{MariaDBResult} object.}
 
-\item{params}{A list of query parameters to be substituted into
-a parameterised query.}
+\item{params}{A list of query parameters to be substituted into a parameterized query.}
 
-\item{...}{Unused. Needed for compatibility with generic.}
+\item{...}{Unused.
+Needed for compatibility with generic.}
 
-\item{n}{Number of rows to retrieve. Use -1 to retrieve all rows.}
+\item{n}{Number of rows to retrieve.
+Use -1 to retrieve all rows.}
 
 \item{row.names}{Either \code{TRUE}, \code{FALSE}, \code{NA} or a string.
 
 If \code{TRUE}, always translate row names to a column called "row_names".
-If \code{FALSE}, never translate row names. If \code{NA}, translate
-rownames only if they're a character vector.
+If \code{FALSE}, never translate row names.
+If \code{NA}, translate rownames only if they're a character vector.
 
-A string is equivalent to \code{TRUE}, but allows you to override the
-default name.
+A string is equivalent to \code{TRUE}, but allows you to override the default name.
 
 For backward compatibility, \code{NULL} is equivalent to \code{FALSE}.}
 
-\item{conn}{A \linkS4class{MariaDBConnection} object.}
+\item{conn}{A \link[=MariaDBConnection-class]{MariaDBConnection} object.}
 
-\item{statement}{A character vector of length one specifying the SQL
-statement that should be executed.  Only a single SQL statement should be
-provided.}
+\item{statement}{A character vector of length one specifying the SQL statement
+that should be executed.  Only a single SQL statement should be provided.}
 
-\item{immediate}{If TRUE, uses the \code{mysql_real_query()} API
-instead of \code{mysql_stmt_init()}.
-This allows passing multiple statements (with \link{CLIENT_MULTI_STATEMENTS})
-and turns off the ability to pass parameters.}
+\item{immediate}{If TRUE, uses the \code{mysql_real_query()} API instead of \code{mysql_stmt_init()}.
+This allows passing multiple statements (with \link{CLIENT_MULTI_STATEMENTS}) and turns off the ability to pass parameters.}
+}
+\value{
+\code{dbSendQuery()} and \code{dbSendStatement()} return an object of class \link[=MariaDBResult-class]{MariaDBResult}.
+\code{dbFetch()} returns a data frame.
+\code{dbGetStatement()} returns the SQL statement as a string.
+\code{dbBind()} returns its \code{res} argument invisibly, and \code{dbClearResult()} returns \code{TRUE} invisibly.
 }
 \description{
-To retrieve results a chunk at a time, use \code{\link[DBI:dbSendQuery]{DBI::dbSendQuery()}},
-\code{\link[DBI:dbFetch]{DBI::dbFetch()}}, then \code{\link[DBI:dbClearResult]{DBI::dbClearResult()}}. Alternatively, if you want all the
-results (and they'll fit in memory) use \code{\link[DBI:dbGetQuery]{DBI::dbGetQuery()}} which sends,
-fetches and clears for you. For data manipulation queries (i.e. queries
-that do not return data, such as \code{UPDATE}, \code{DELETE}, etc.),
-\code{\link[DBI:dbSendStatement]{DBI::dbSendStatement()}} serves as a counterpart to \code{\link[DBI:dbSendQuery]{DBI::dbSendQuery()}}, while
-\code{\link[DBI:dbExecute]{DBI::dbExecute()}} corresponds to \code{\link[DBI:dbGetQuery]{DBI::dbGetQuery()}}.
+To retrieve results a chunk at a time, use \code{\link[DBI:dbSendQuery]{dbSendQuery()}},
+\code{\link[DBI:dbFetch]{dbFetch()}}, then \code{\link[DBI:dbClearResult]{dbClearResult()}}.
+Alternatively, if you want all the results (and they'll fit in memory) use \code{\link[DBI:dbGetQuery]{dbGetQuery()}} which sends,
+fetches and clears for you.
+For data manipulation queries (i.e. queries that do not return data, such as \code{UPDATE}, \code{DELETE}, etc.),
+\code{\link[DBI:dbSendStatement]{dbSendStatement()}} serves as a counterpart to \code{\link[DBI:dbSendQuery]{dbSendQuery()}}, while \code{\link[DBI:dbExecute]{dbExecute()}} corresponds to \code{\link[DBI:dbGetQuery]{dbGetQuery()}}.
 }
 \examples{
 if (mariadbHasDefault()) {

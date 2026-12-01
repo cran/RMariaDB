@@ -9,8 +9,10 @@
 \usage{
 \S4method{dbIsValid}{MariaDBResult}(dbObj, ...)
 }
+\value{
+\code{dbIsValid()} returns \code{TRUE} or \code{FALSE}.
+}
 \description{
-MariaDB's query results class.  This classes encapsulates the result of an SQL
-query or statement.
+MariaDB's query results class.  This classes encapsulates the result of an SQL query or statement.
 }
 \keyword{internal}

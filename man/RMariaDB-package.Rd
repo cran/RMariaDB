@@ -13,7 +13,6 @@ Useful links:
 \itemize{
   \item \url{https://rmariadb.r-dbi.org}
   \item \url{https://github.com/r-dbi/RMariaDB}
-  \item \url{https://downloads.mariadb.org/connector-c/}
   \item Report bugs at \url{https://github.com/r-dbi/RMariaDB/issues}
 }
 
@@ -23,6 +22,7 @@ Useful links:
 
 Authors:
 \itemize{
+  \item Kirill Müller \email{kirill@cynkra.com} (\href{https://orcid.org/0000-0002-1416-3412}{ORCID})
   \item Jeroen Ooms (\href{https://orcid.org/0000-0002-4035-0289}{ORCID})
   \item David James
   \item Saikat DebRoy

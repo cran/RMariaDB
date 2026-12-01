@@ -26,6 +26,7 @@ public:
 
   void init_binding(const cpp11::list& params);
   bool bind_next_row();
+  bool has_null_string() const;
 
 private:
   void binding_update(int j, enum_field_types type, int size);
@@ -33,7 +34,7 @@ private:
   void clear_date_buffer(int j);
   void set_date_buffer(int j, int date);
   void clear_time_buffer(int j);
-  void set_time_buffer(int j, double time);
+  void set_time_buffer(int j, long long micros);
 };
 
 #endif

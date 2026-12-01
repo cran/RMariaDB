@@ -1,18 +1,108 @@
 #include "pch.h"
 #include "DbConnection.h"
 #include "DbResult.h"
+#include "DeferredWarnings.h"
 
 DbConnection::DbConnection()
     : pConn_(NULL), pCurrentResult_(NULL), transacting_(false) {}
 
 DbConnection::~DbConnection() {
   if (is_valid()) {
-    cpp11::warning(
-      std::string("call dbDisconnect() when finished working with a connection")
-    );
+    // Queue only, a destructor must not call into R.
+    // The next call into the library signals it,
+    // the call that triggered garbage collection is unrelated.
+    // A result keeps its connection alive,
+    // so disconnect() finds no result here
+    // and queues nothing for the current call.
+    try {
+      defer_pending_warning(
+        "A connection from an earlier operation was garbage-collected "
+        "without dbDisconnect(): "
+        "call dbDisconnect() when finished working with a connection"
+      );
+    } catch (...) {
+      // A destructor must not throw, not even std::bad_alloc.
+    }
     disconnect();
   }
 }
+
+namespace {
+
+// Translates the `ssl.mode` argument of dbConnect()
+// into client library options.
+// The R code has checked that the mode is one of the documented values.
+// Constructed before mysql_init(), so that an unsupported mode leaks nothing.
+struct SslMode {
+  // Empty if `ssl.mode` is NULL: leave the client default alone.
+  std::string mode;
+#if RMARIADB_HAVE_SSL_ENFORCE
+  my_bool enforce;
+  my_bool verify;
+#elif RMARIADB_MYSQL_8_OR_LATER
+  unsigned int value;
+#endif
+
+  explicit SslMode(const cpp11::sexp& ssl_mode) {
+    if (Rf_isNull(ssl_mode)) {
+      return;
+    }
+    mode = cpp11::as_cpp<std::string>(ssl_mode);
+#if RMARIADB_HAVE_SSL_ENFORCE
+    // Connector/C has a single switch for verification,
+    // which checks both the certificate chain and the host name.
+    if (mode == "verify_ca") {
+      cpp11::stop(
+        "`ssl.mode = \"verify_ca\"` is not supported by "
+        "MariaDB Connector/C %s, which cannot verify the certificate "
+        "without the host name. "
+        "Use `ssl.mode = \"verify_identity\"` instead.",
+        MARIADB_PACKAGE_VERSION
+      );
+    }
+    enforce = (mode != "disabled");
+    verify = (mode == "verify_identity");
+#elif RMARIADB_MYSQL_8_OR_LATER
+    if (mode == "disabled") {
+      value = SSL_MODE_DISABLED;
+    } else if (mode == "preferred") {
+      value = SSL_MODE_PREFERRED;
+    } else if (mode == "required") {
+      value = SSL_MODE_REQUIRED;
+    } else if (mode == "verify_ca") {
+      value = SSL_MODE_VERIFY_CA;
+    } else {
+      value = SSL_MODE_VERIFY_IDENTITY;
+    }
+#else
+    cpp11::stop(
+      "`ssl.mode` is not supported by the client library %s "
+      "that RMariaDB was built with.",
+      mysql_get_client_info()
+    );
+#endif
+  }
+
+  void apply(MYSQL* conn) const {
+    if (mode.empty()) {
+      return;
+    }
+#if RMARIADB_HAVE_SSL_ENFORCE
+    mysql_options(conn, MYSQL_OPT_SSL_ENFORCE, &enforce);
+    mysql_options(conn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &verify);
+#elif RMARIADB_MYSQL_8_OR_LATER
+    mysql_options(conn, MYSQL_OPT_SSL_MODE, &value);
+#endif
+  }
+
+  // Connector/C falls back to an unencrypted connection
+  // if the server does not offer TLS and verification is off.
+  bool must_be_encrypted() const {
+    return !mode.empty() && mode != "disabled" && mode != "preferred";
+  }
+};
+
+}  // namespace
 
 void DbConnection::connect(
   const cpp11::sexp& host,
@@ -29,9 +119,12 @@ void DbConnection::connect(
   const cpp11::sexp& ssl_ca,
   const cpp11::sexp& ssl_capath,
   const cpp11::sexp& ssl_cipher,
+  const cpp11::sexp& ssl_mode,
   int timeout,
   bool reconnect
 ) {
+  const SslMode ssl_mode_opt(ssl_mode);
+
   this->pConn_ = mysql_init(NULL);
   // Enable LOCAL INFILE for fast data ingest
   unsigned int local_infile = 1;
@@ -55,7 +148,7 @@ void DbConnection::connect(
 
   // Set SSL options
   if (client_flag & CLIENT_SSL) {
-#if MYSQL_VERSION_ID >= 80000 && MYSQL_VERSION_ID < 100000
+#if RMARIADB_MYSQL_8_OR_LATER
     // MySQL 8.0 deprecated the enforce SSL flag in prefernce to defining an SSL
     // MODE
     unsigned int ssl_mode_ = SSL_MODE_REQUIRED;
@@ -81,7 +174,7 @@ void DbConnection::connect(
     client_flag &= ~CLIENT_SSL;
   }
   if (client_flag & CLIENT_SSL_VERIFY_SERVER_CERT) {
-#if MYSQL_VERSION_ID >= 80000 && MYSQL_VERSION_ID < 100000
+#if RMARIADB_MYSQL_8_OR_LATER
     // Note: in MySQL 8.0, there is only mode, so we "upgrade" the mode to
     // verify identity. Also, MySQL 8.0 has the ability to just verify the
     // server CA, but our interface doesn't define that. If that is the desired
@@ -135,6 +228,7 @@ void DbConnection::connect(
     );
   }
 #endif
+  ssl_mode_opt.apply(this->pConn_);
   if (timeout > 0) {
     mysql_options(this->pConn_, MYSQL_OPT_CONNECT_TIMEOUT, &timeout);
   }
@@ -157,11 +251,34 @@ void DbConnection::connect(
         client_flag
       )) {
     std::string error = mysql_error(this->pConn_);
+    std::string hint(
+      mysql_errno(this->pConn_) == 2026 &&
+          error.find("certificate") != std::string::npos
+        ? "\nIf the server certificate is self-signed, "
+          "pass its CA certificate as `ssl.ca`, "
+          "or use `ssl.mode = \"required\"` to encrypt without verifying it."
+        : ""
+    );
     mysql_close(this->pConn_);
     this->pConn_ = NULL;
-
-    cpp11::stop("Failed to connect: %s", error.c_str());
+    cpp11::stop("Failed to connect: %s%s", error.c_str(), hint.c_str());
   }
+
+#if RMARIADB_HAVE_SSL_ENFORCE
+  if (ssl_mode_opt.must_be_encrypted() &&
+      mysql_get_ssl_cipher(this->pConn_) == NULL) {
+    mysql_close(this->pConn_);
+    this->pConn_ = NULL;
+    cpp11::stop(
+      "Failed to connect: `ssl.mode = \"%s\"` requires TLS, "
+      "but the connection is not encrypted. "
+      "Authentication has already happened unencrypted; "
+      "`ssl.mode = \"verify_identity\"` with `ssl.ca` fails before "
+      "authentication.",
+      ssl_mode_opt.mode.c_str()
+    );
+  }
+#endif
 }
 
 void DbConnection::disconnect() {
@@ -170,11 +287,9 @@ void DbConnection::disconnect() {
   }
 
   if (has_query()) {
-    cpp11::warning(
-      std::string(
-        "There is a result object still in use.\n"
-        "The connection will be automatically released when it is closed"
-      )
+    defer_warning(
+      "There is a result object still in use.\n"
+      "It has been closed with the connection."
     );
   }
 
@@ -183,6 +298,14 @@ void DbConnection::disconnect() {
   } catch (...) {};
 
   pConn_ = NULL;
+
+  // Close the result only after the connection: mysql_close() detaches its
+  // statements, so that mysql_stmt_close() only frees memory instead of
+  // reading the remaining rows of an unbuffered result.
+  // The result becomes invalid and its methods fail cleanly (#615).
+  if (pCurrentResult_ != NULL) {
+    reset_current_result(pCurrentResult_);
+  }
 }
 
 bool DbConnection::is_valid() {
@@ -253,11 +376,9 @@ void DbConnection::set_current_result(DbResult* pResult) {
     return;
   }
 
+  // result_create() warns about cancelling the previous query
+  // before any C++ work starts.
   if (pCurrentResult_ != NULL) {
-    if (pResult != NULL) {
-      cpp11::warning("Cancelling previous query");
-    }
-
     pCurrentResult_->close();
   }
   pCurrentResult_ = pResult;

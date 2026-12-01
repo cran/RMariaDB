@@ -64,7 +64,11 @@ dbSend <- function(conn, statement, params = NULL, is_statement, immediate) {
 #' See documentation of generics for more details.
 #'
 #' @param res An object of class [MariaDBResult-class]
-#' @param ... Ignored. Needed for compatibility with generic
+#' @param ... Ignored.
+#'   Needed for compatibility with generic
+#' @return `dbColumnInfo()` returns a data frame with one row per column of the result.
+#' `dbGetRowCount()` and `dbGetRowsAffected()` return a number,
+#' and `dbHasCompleted()` returns `TRUE` or `FALSE`.
 #' @examples
 #' if (mariadbHasDefault()) {
 #'   con <- dbConnect(RMariaDB::MariaDB(), dbname = "test")

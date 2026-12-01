@@ -7,6 +7,7 @@
 #include "MariaBinding.h"
 #include "MariaResultImpl.h"
 #include "MariaRow.h"
+#include "MariaRowSink.h"
 #include "MariaTypes.h"
 #include "MariaUtils.h"
 
@@ -26,6 +27,9 @@ class MariaResultPrep : boost::noncopyable, public MariaResultImpl {
 
   std::vector<MariaFieldType> types_;
   std::vector<std::string> names_;
+  std::vector<MariaFieldInfo> fields_;
+  // Columns whose type is unknown at prepare time, see update_metadata()
+  std::vector<bool> unknown_types_;
   MariaBinding bindingInput_;
   MariaRow bindingOutput_;
 
@@ -42,6 +46,7 @@ public:
   virtual cpp11::list get_column_info();
 
   virtual cpp11::list fetch(int n_max = -1);
+  void fetch_into(MariaRowSink& sink);
 
   virtual int n_rows_affected();
   virtual int n_rows_fetched();
@@ -56,10 +61,13 @@ private:
   bool has_result() const;
   bool step();
   bool fetch_row();
+  // Fails if close() has run, as from R code called during a fetch.
+  void check_open() const;
   void NORET throw_error();
 
 private:
   void cache_metadata();
+  void update_metadata(bool first_set);
 };
 
 #endif
